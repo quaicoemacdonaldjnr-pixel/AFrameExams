@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Palm &amp; Tide — Virtual Tourist Resort (A-Frame WebXR)</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      overflow: hidden;
+    }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      pointer-events: none;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 12px 14px;
+      pointer-events: auto;
+    }
+    .title { font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
+    .sub { font-size: 12px; color: #cbd5e1; margin-top: 2px; line-height: 1.35; }
+    #nav-bar {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 8px 10px;
+      border-radius: 999px;
+      max-width: 96vw;
+    }
+    button.nav-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    button.nav-btn:hover { background: rgba(56, 189, 248, 0.28); }
+    button.nav-btn.active { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+    #info-card {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 20;
+      width: 300px;
+      max-width: calc(100vw - 28px);
+      display: none;
+    }
+    #info-card h3 { font-size: 15px; margin-bottom: 4px; color: #7dd3fc; }
+    #info-card p { font-size: 12.5px; color: #e2e8f0; line-height: 1.45; }
+    #info-close {
+      margin-top: 8px;
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .fps-badge { font-size: 11px; color: #86efac; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="panel">
+      <div class="title">Palm &amp; Tide Virtual Resort</div>
+      <div class="sub">WASD / Arrows to walk &middot; Drag to look &middot; Click 3D markers or use the bar below.</div>
+      <div class="fps-badge" id="status-line">Mode: Daytime &middot; Ready</div>
+    </div>
+  </div>
+
+  <div id="info-card" class="panel">
+    <h3 id="info-title">Facility</h3>
+    <p id="info-body"></p>
+    <button id="info-close" type="button">Close</button>
+  </div>
+
+  <div id="nav-bar" role="navigation" aria-label="Resort teleportation">
+    <button class="nav-btn active" data-zone="reception">Reception</button>
+    <button class="nav-btn" data-zone="chalets">Chalets</button>
+    <button class="nav-btn" data-zone="dining">Dining</button>
+    <button class="nav-btn" data-zone="pool">Pool &amp; Spa</button>
+    <button class="nav-btn" data-zone="garden">Garden</button>
+    <button class="nav-btn" id="btn-cycle-time" type="button">Day / Sunset / Night</button>
+  </div>
+
+  <a-scene
+    renderer="antialias: true; colorManagement: true; physicallyCorrectLights: true; toneMapping: ACESFilmic; toneMappingExposure: 1.0"
+    fog="type: exponential; color: #cfe8f3; density: 0.011"
+    vr-mode-ui="enabled: true"
+    cursor="rayOrigin: mouse"
+    raycaster="objects: .clickable"
+  >
+    <a-assets>
+      <canvas id="tex-grass" width="256" height="256"></canvas>
+      <canvas id="tex-path" width="256" height="256"></canvas>
+      <canvas id="tex-wood" width="256" height="256"></canvas>
+      <canvas id="tex-water" width="256" height="256"></canvas>
+    </a-assets>
+
+    <!-- Sky & Atmosphere -->
+    <a-sky id="sky" color="#8fd3f4"></a-sky>
+    <a-entity id="sun-disc" position="45 36 -55">
+      <a-sphere radius="4.5" color="#fff3b0" material="shader: flat"></a-sphere>
+    </a-entity>
+
+    <!-- Lighting -->
+    <a-entity id="ambient-light" light="type: ambient; color: #dceeff; intensity: 0.55"></a-entity>
+    <a-entity id="hemi-light" light="type: hemisphere; color: #bde3ff; groundColor: #5b6b4b; intensity: 0.65"></a-entity>
+    <a-entity id="sun-light" position="30 38 -25" light="type: directional; color: #fff6e0; intensity: 1.6; castShadow: true; shadow-mapSize: 1024 1024; shadow-camera-left: -45; shadow-camera-right: 45; shadow-camera-top: 45; shadow-camera-bottom: -45"></a-entity>
+
+    <!-- Player Rig -->
+    <a-entity id="rig" position="0 0 24" resort-controls>
+      <a-camera id="camera" look-controls wasd-controls="acceleration: 28" position="0 1.65 0">
+        <a-entity
+          cursor="fuse: false; rayOrigin: mouse"
+          position="0 0 -1"
+        ></a-entity>
+      </a-camera>
+    </a-entity>
+
+    <!-- Ground & Pathways -->
+    <a-plane
+      rotation="-90 0 0"
+      width="130"
+      height="130"
+      material="src: #tex-grass; repeat: 28 28; roughness: 0.92; metalness: 0.0"
+      receive-shadow
+    ></a-plane>
+
+    <!-- Main Arrival Axis (Z: 26 -> -24) -->
+    <a-box position="0 0.03 2" width="4.4" height="0.06" depth="48" material="src: #tex-path; repeat: 1 12; roughness: 0.85"></a-box>
+    <!-- Cross Walkways -->
+    <a-box position="0 0.03 -4" width="48" height="0.06" depth="3.4" material="src: #tex-path; repeat: 12 1; roughness: 0.85"></a-box>
+    <a-box position="0 0.03 14" width="38" height="0.06" depth="3.0" material="src: #tex-path; repeat: 10 1; roughness: 0.85"></a-box>
+
+    <!-- 1. RECEPTION & ENTRANCE PAVILION (Front Center) -->
+    <a-entity id="zone-reception" position="0 0 18">
+      <a-box position="0 0.15 0" width="13" height="0.3" depth="8" material="src: #tex-wood; repeat: 3 2; roughness: 0.7"></a-box>
+      <a-cylinder position="-5.6 2.1 -3.2" radius="0.22" height="4.2" color="#f1f5f9"></a-cylinder>
+      <a-cylinder position="5.6 2.1 -3.2" radius="0.22" height="4.2" color="#f1f5f9"></a-cylinder>
+      <a-cylinder position="-5.6 2.1 3.2" radius="0.22" height="4.2" color="#f1f5f9"></a-cylinder>
+      <a-cylinder position="5.6 2.1 3.2" radius="0.22" height="4.2" color="#f1f5f9"></a-cylinder>
+      <a-box position="0 2.1 -3.5" width="11.6" height="4.2" depth="0.35" color="#e2e8f0"></a-box>
+      <a-box position="0 0.85 -1.6" width="5.4" height="1.1" depth="1.1" material="src: #tex-wood; roughness: 0.55"></a-box>
+      <a-box position="0 4.45 0" width="14.2" height="0.32" depth="9.2" rotation="4 0 0" color="#334155"></a-box>
+      <!-- Rotating Ceiling Fan -->
+      <a-entity position="0 3.7 0.4" resort-spin="speed: 190">
+        <a-cylinder radius="0.16" height="0.25" color="#475569"></a-cylinder>
+        <a-box position="1.1 0 0" width="2.0" height="0.05" depth="0.22" color="#cbd5e1"></a-box>
+        <a-box position="-1.1 0 0" width="2.0" height="0.05" depth="0.22" color="#cbd5e1"></a-box>
+        <a-box position="0 0 1.1" width="0.22" height="0.05" depth="2.0" color="#cbd5e1"></a-box>
+        <a-box position="0 0 -1.1" width="0.22" height="0.05" depth="2.0" color="#cbd5e1"></a-box>
+      </a-entity>
+      <a-point-light id="light-reception" position="0 3.2 0" color="#ffd493" intensity="1.4" distance="14"></a-point-light>
+      <a-entity
+        class="clickable"
+        position="3.8 0 4.6"
+        resort-info="title: Reception & Concierge; body: Open 24/7 with welcome refreshments, luggage assistance, and express check-in before you explore the resort."
+      >
+        <a-box position="0 1.0 0" width="0.45" height="2.0" depth="0.25" color="#0284c7"></a-box>
+        <a-sphere position="0 2.35 0" radius="0.22" color="#38bdf8" animation="property: position; dir: alternate; dur: 1800; loop: true; to: 0 2.55 0"></a-sphere>
+      </a-entity>
+    </a-entity>
+
+    <!-- 2. GUEST ACCOMMODATION / ECO-CHALETS (West Wing) -->
+    <a-entity id="zone-chalets" position="-17 0 4">
+      <a-entity position="0 0 -7" resort-chalet="accent: #0ea5e9"></a-entity>
+      <a-entity position="0 0 5" resort-chalet="accent: #14b8a6"></a-entity>
+      <a-entity
+        class="clickable"
+        position="7.8 0 0"
+        resort-info="title: Ocean-Breeze Eco-Chalets; body: Private timber-and-glass chalets with king beds, shaded decks, and direct access to the central promenade."
+      >
+        <a-box position="0 1.0 0" width="0.45" height="2.0" depth="0.25" color="#0d9488"></a-box>
+        <a-sphere position="0 2.35 0" radius="0.22" color="#5eead4" animation="property: position; dir: alternate; dur: 1800; loop: true; to: 0 2.55 0"></a-sphere>
+      </a-entity>
+    </a-entity>
+
+    <!-- 3. RESTAURANT & DINING PAVILION (East Wing) -->
+    <a-entity id="zone-dining" position="17 0 2">
+      <a-box position="0 0.16 0" width="12" height="0.32" depth="13" material="src: #tex-wood; repeat: 3 3; roughness: 0.65"></a-box>
+      <a-box position="-5.5 2.1 -6" width="0.35" height="4.2" depth="0.35" color="#78350f"></a-box>
+      <a-box position="5.5 2.1 -6" width="0.35" height="4.2" depth="0.35" color="#78350f"></a-box>
+      <a-box position="-5.5 2.1 6" width="0.35" height="4.2" depth="0.35" color="#78350f"></a-box>
+      <a-box position="5.5 2.1 6" width="0.35" height="4.2" depth="0.35" color="#78350f"></a-box>
+      <a-box position="0 4.25 0" width="12.6" height="0.28" depth="13.6" color="#92400e" material="opacity: 0.85; transparent: true"></a-box>
+      <a-entity position="-2.5 0 -2.2" resort-table></a-entity>
+      <a-entity position="2.5 0 -2.2" resort-table></a-entity>
+      <a-entity position="-2.5 0 2.6" resort-table></a-entity>
+      <a-entity position="2.5 0 2.6" resort-table></a-entity>
+      <a-point-light id="light-dining" position="0 3.4 0" color="#ffbe76" intensity="1.5" distance="16"></a-point-light>
+      <a-entity
+        class="clickable"
+        position="-7.8 0 2"
+        resort-info="title: Shoreline Dining Pavilion; body: Farm-to-table coastal cuisine, wood-fired seafood, and sunset tasting menus under an open timber pergola."
+      >
+        <a-box position="0 1.0 0" width="0.45" height="2.0" depth="0.25" color="#d97706"></a-box>
+        <a-sphere position="0 2.35 0" radius="0.22" color="#fcd34d" animation="property: position; dir: alternate; dur: 1800; loop: true; to: 0 2.55 0"></a-sphere>
+      </a-entity>
+    </a-entity>
+
+    <!-- 4. SWIMMING POOL & RELAXATION DECK (North Center) -->
+    <a-entity id="zone-pool" position="0 0 -14">
+      <a-box position="0 0.08 0" width="22" height="0.16" depth="14" color="#e2e8f0" roughness="0.7"></a-box>
+      <a-plane
+        id="pool-water"
+        rotation="-90 0 0"
+        position="0 0.22 0"
+        width="16"
+        height="8.6"
+        material="src: #tex-water; repeat: 4 2; color: #38bdf8; opacity: 0.86; transparent: true; roughness: 0.15; metalness: 0.2"
+        resort-water
+      ></a-plane>
+      <a-box position="-9.3 0.36 -2.5" width="1.0" height="0.24" depth="2.1" color="#fef3c7"></a-box>
+      <a-box position="-9.3 0.36 2.5" width="1.0" height="0.24" depth="2.1" color="#fef3c7"></a-box>
+      <a-box position="9.3 0.36 -2.5" width="1.0" height="0.24" depth="2.1" color="#fef3c7"></a-box>
+      <a-box position="9.3 0.36 2.5" width="1.0" height="0.24" depth="2.1" color="#fef3c7"></a-box>
+      <a-cylinder position="0 0.55 -5.2" radius="1.4" height="0.7" color="#cbd5e1"></a-cylinder>
+      <a-sphere id="fountain-jet" position="0 1.4 -5.2" radius="0.32" color="#e0f2fe" material="opacity: 0.7; transparent: true" animation="property: scale; dir: alternate; dur: 900; loop: true; to: 1.4 2.1 1.4"></a-sphere>
+      <a-entity
+        class="clickable"
+        position="0 0 8.6"
+        resort-info="title: Infinity Pool & Fountain Deck; body: Heated turquoise lap pool with animated water ripples, a central stone fountain, and shaded sun loungers."
+      >
+        <a-box position="0 1.0 0" width="0.45" height="2.0" depth="0.25" color="#0369a1"></a-box>
+        <a-sphere position="0 2.35 0" radius="0.22" color="#7dd3fc" animation="property: position; dir: alternate; dur: 1800; loop: true; to: 0 2.55 0"></a-sphere>
+      </a-entity>
+    </a-entity>
+
+    <!-- 5. GARDEN & VEGETATION -->
+    <a-entity id="zone-garden" resort-garden></a-entity>
+  </a-scene>
+
+  <script src="js/textures.js"></script>
+  <script src="js/components.js"></script>
+</body>
+</html>
